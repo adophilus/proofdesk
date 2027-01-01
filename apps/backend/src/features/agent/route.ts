@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import pathModule from "node:path";
 import {
 	HttpApiBuilder,
 	HttpServerRequest,
@@ -87,6 +89,49 @@ export const AgentApiLive = HttpApiBuilder.group(Api, "Agent", (handlers) =>
 						connection: "keep-alive",
 					},
 				});
+			}),
+		)
+		.handleRaw("evidenceFile", ({ path }) =>
+			Effect.gen(function* () {
+				// strict shape checks — turnId/file are the only untrusted input
+				if (!/^turn_[A-Za-z0-9_-]{1,32}$/.test(path.turnId)) {
+					return HttpServerResponse.unsafeJson(
+						{ error: "bad turnId" },
+						{ status: 400 },
+					);
+				}
+				if (!/^[\w.-]+\.png$/.test(path.file)) {
+					return HttpServerResponse.unsafeJson(
+						{ error: "bad file" },
+						{ status: 400 },
+					);
+				}
+				const root = pathModule.resolve(process.cwd(), "data/evidence");
+				const target = pathModule.resolve(root, path.turnId, path.file);
+				if (!target.startsWith(root + pathModule.sep)) {
+					return HttpServerResponse.unsafeJson(
+						{ error: "bad path" },
+						{ status: 400 },
+					);
+				}
+				if (!existsSync(target)) {
+					return HttpServerResponse.unsafeJson(
+						{ error: "not found" },
+						{ status: 404 },
+					);
+				}
+				// file() can fail reading (PlatformError) — collapse to a 500 so
+				// the raw handler's error channel stays empty
+				return yield* HttpServerResponse.file(target, {
+					contentType: "image/png",
+				}).pipe(
+					Effect.orElseSucceed(() =>
+						HttpServerResponse.unsafeJson(
+							{ error: "read failed" },
+							{ status: 500 },
+						),
+					),
+				);
 			}),
 		)
 		.handleRaw("sessionLiveness", ({ path }) =>

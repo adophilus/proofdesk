@@ -33,3 +33,13 @@ export const DeleteSessionEndpoint = HttpApiEndpoint.del(
 	"deleteSession",
 	"/api/agent/session/:id",
 ).setPath(Schema.Struct({ id: Schema.String }));
+
+/**
+ * Screenshot evidence file (PNG) — raw-served by the Agent group's handleRaw
+ * handler (binary bodies don't fit the schema-encoded surface).
+ * Path params are strictly validated server-side (no traversal).
+ */
+export const EvidenceFileEndpoint = HttpApiEndpoint.get(
+	"evidenceFile",
+	"/api/evidence/:turnId/:file",
+).setPath(Schema.Struct({ turnId: Schema.String, file: Schema.String }));

@@ -1,13 +1,18 @@
-import { nanoid } from "nanoid";
 import {
 	ChatCompletionsCompatibleProvider,
 	type Message,
 	runAgent,
 	tool,
 } from "@future-agi/omega-core";
-import { runCodeScan } from "./harness/code-scan";
-import { runWebappCheck, type WebappCheckResult } from "./harness/webapp-check";
+import { nanoid } from "nanoid";
+import { type EvalOutcome, type EvidenceInput, gateReply } from "./eval-gate";
+import { type CodeScanResult, runCodeScan } from "./harness/code-scan";
 import { resolveOtelTraceId } from "./harness/traject";
+import {
+	type CheckResult,
+	runWebappCheck,
+	type WebappCheckResult,
+} from "./harness/webapp-check";
 
 /**
  * Real Omega agent (phase 2a).
@@ -38,12 +43,70 @@ export interface AgentSession {
 	lastTraceId?: string;
 	/** OTel W3C trace id of the most recent completed turn (TrajectDB join key) */
 	lastOtelTraceId?: string;
-	/** evidence bundle of the most recent completed turn (phase-2c pack input) */
-	lastEvidence?: {
-		turnId: string;
-		webapp?: WebappCheckResult;
-		codeScan?: unknown;
+	/** evidence bundle of the most recent completed turn (the pack input) */
+	lastEvidence?: TurnEvidence;
+}
+
+/** Everything one turn collected — the evidence-pack source of truth. */
+export interface TurnEvidence {
+	turnId: string;
+	report: string;
+	plan: string[];
+	webapp?: WebappCheckResult;
+	codeScan?: CodeScanResult;
+	draftReply: string;
+	finalReply: string;
+	eval: EvalOutcome | null;
+}
+
+/** Wire shape of the evidence pack stored on a ticket (structurally mirrors
+ * EvidencePackSchema in packages/api TicketEvidence). */
+export interface EvidencePack {
+	turnId: string;
+	report: string;
+	plan: string[];
+	checks: CheckResult[];
+	consoleErrors: string[];
+	codeFindings: CodeScanResult["findings"];
+	draftReply: string;
+	finalReply: string;
+	eval: EvalOutcome | null;
+	traceIds: { run: string | null; otel: string | null };
+	createdAt: string;
+}
+
+/** Build the handoff pack for a turn, or null when the turn id doesn't match
+ * the session's latest completed turn. */
+export function buildEvidencePack(
+	s: AgentSession,
+	turnId: string,
+): EvidencePack | null {
+	const e = s.lastEvidence;
+	if (!e || e.turnId !== turnId) return null;
+	return {
+		turnId: e.turnId,
+		report: e.report,
+		plan: e.plan,
+		checks: e.webapp?.checks ?? [],
+		consoleErrors: e.webapp?.consoleErrors ?? [],
+		codeFindings: e.codeScan?.findings ?? [],
+		draftReply: e.draftReply,
+		finalReply: e.finalReply,
+		eval: e.eval,
+		traceIds: { run: s.lastTraceId ?? null, otel: s.lastOtelTraceId ?? null },
+		createdAt: new Date().toISOString(),
 	};
+}
+
+/** Evidence-pack lookup for the tickets feature (sessionId + turnId → pack,
+ * scanning live sessions). Null when unknown/expired — callers surface that
+ * as "evidence not available" instead of guessing. */
+export function findEvidencePack(
+	sessionId: string,
+	turnId: string,
+): EvidencePack | null {
+	const s = sessions.get(sessionId);
+	return s ? buildEvidencePack(s, turnId) : null;
 }
 
 export const sessions = new Map<string, AgentSession>();
@@ -96,7 +159,8 @@ const AGENT_PROVIDER_ID = "zai-coding-plan";
 const provider = new ChatCompletionsCompatibleProvider({
 	id: AGENT_PROVIDER_ID,
 	model: "glm-5.3-flash",
-	baseUrl: process.env.ZAI_BASE_URL?.trim() || "https://api.z.ai/api/coding/paas/v4",
+	baseUrl:
+		process.env.ZAI_BASE_URL?.trim() || "https://api.z.ai/api/coding/paas/v4",
 	apiKey: process.env.ZAI_API_KEY?.trim(),
 });
 
@@ -121,32 +185,41 @@ const planChecks = tool({
 			return {
 				status: "rejected",
 				plan: [],
-				nextStep: "no checks drafted — draft 2-4 named checks and call plan_checks again",
+				nextStep:
+					"no checks drafted — draft 2-4 named checks and call plan_checks again",
 			};
 		}
 		return {
 			status: "planned",
 			plan: checks,
-			nextStep: "now run run_webapp_check with the user's report, then run_code_scan",
+			nextStep:
+				"now run run_webapp_check with the user's report, then run_code_scan",
 		};
 	},
 });
 
-const webappCheck = tool({
-	name: "run_webapp_check",
-	description:
-		"Reproduce the reported behavior against the LIVE product in a real browser: desktop AND mobile viewports, with screenshots. Returns per-viewport verdicts and evidence paths.",
-	inputSchema: { report: "string" },
-	execute: (input) =>
-		runWebappCheck(typeof input.report === "string" ? input.report : "", `turn_${nanoid(8)}`),
-});
+const makeWebappCheck = (turnId: string) =>
+	tool({
+		name: "run_webapp_check",
+		description:
+			"Reproduce the reported behavior against the LIVE product in a real browser: desktop AND mobile viewports, with screenshots. Returns per-viewport verdicts and evidence paths.",
+		inputSchema: { report: "string" },
+		execute: (input) =>
+			runWebappCheck(
+				typeof input.report === "string" ? input.report : "",
+				// the SESSION turn id — screenshots must land in the turn dir the
+				// evidence pack and /api/evidence route both address
+				turnId,
+			),
+	});
 
 const codeScan = tool({
 	name: "run_code_scan",
 	description:
 		"Static scan of the product source: locate the code path the report is about and surface exact lines. Fast, no browser.",
 	inputSchema: { report: "string" },
-	execute: (input) => runCodeScan(typeof input.report === "string" ? input.report : ""),
+	execute: (input) =>
+		runCodeScan(typeof input.report === "string" ? input.report : ""),
 });
 
 // ── agent spec ──────────────────────────────────────────────────────────────
@@ -217,7 +290,7 @@ export function promptAgent(
 					name: "ProofDesk frontline agent",
 					instructions: AGENT_INSTRUCTIONS,
 					model: AGENT_PROVIDER_ID,
-					tools: [planChecks, webappCheck, codeScan],
+					tools: [planChecks, makeWebappCheck(turnId), codeScan],
 				},
 				message,
 				{
@@ -242,14 +315,31 @@ export function promptAgent(
 							});
 						},
 						onToolExecutionSettled: (result) => {
-							const payload = result.ok ? result.content : (result.error ?? "failed");
-							// stash harness evidence for the phase-2c evidence pack
-							s.lastEvidence ??= { turnId };
+							const payload = result.ok
+								? result.content
+								: (result.error ?? "failed");
+							// stash harness evidence for the evidence pack (reset per turn)
+							if (!s.lastEvidence || s.lastEvidence.turnId !== turnId) {
+								s.lastEvidence = {
+									turnId,
+									report: message,
+									plan: [],
+									draftReply: "",
+									finalReply: "",
+									eval: null,
+								};
+							}
+							if (result.ok && result.name === "plan_checks") {
+								const plan = (payload as { plan?: unknown }).plan;
+								s.lastEvidence.plan = Array.isArray(plan)
+									? plan.filter((c): c is string => typeof c === "string")
+									: [];
+							}
 							if (result.ok && result.name === "run_webapp_check") {
 								s.lastEvidence.webapp = payload as WebappCheckResult;
 							}
 							if (result.ok && result.name === "run_code_scan") {
-								s.lastEvidence.codeScan = payload;
+								s.lastEvidence.codeScan = payload as CodeScanResult;
 							}
 							emit(s, "tool", {
 								name: result.name,
@@ -264,12 +354,44 @@ export function promptAgent(
 			s.lastTraceId = output.traceId;
 			// resolve the OTel W3C join key — omega's traceId is NOT the OTel id
 			s.lastOtelTraceId = (await resolveOtelTraceId(turnStartNs)) ?? undefined;
+			// ── phase 2c: the groundedness gate. "No evidence, no answer" is
+			// enforced here: the draft is scored against the harness evidence;
+			// a failing draft gets ONE structured-verdict rewrite; a rewrite that
+			// still fails ships the deterministic evidence-only refusal.
+			const draft = contentText(output.content);
+			if (s.lastEvidence && s.lastEvidence.turnId === turnId) {
+				s.lastEvidence.draftReply = draft;
+			}
+			const evidenceInput: EvidenceInput = {
+				report: message,
+				plan: s.lastEvidence?.plan ?? [],
+				checks: s.lastEvidence?.webapp?.checks ?? [],
+				consoleErrors: s.lastEvidence?.webapp?.consoleErrors ?? [],
+				codeFindings: s.lastEvidence?.codeScan?.findings ?? [],
+				codeVerdict: s.lastEvidence?.codeScan?.verdict ?? null,
+			};
+			const gate = await gateReply(draft, evidenceInput);
+			if (s.lastEvidence && s.lastEvidence.turnId === turnId) {
+				s.lastEvidence.finalReply = gate.shipped;
+				s.lastEvidence.eval = gate.eval;
+			}
+			// the gate decision rides the wire as a tool event — judges and the
+			// chat UI both see "groundedness_eval" like any other check
+			emit(s, "tool", {
+				name: "groundedness_eval",
+				state: "end",
+				ok: gate.eval.verdict === "passed",
+				result: gate.eval,
+			});
+
 			s.history.push({ role: "user", content: message });
-			s.history.push({ role: "assistant", content: contentText(output.content) });
+			s.history.push({ role: "assistant", content: gate.shipped });
 			emit(s, "done", {
 				traceId: output.traceId,
 				otelTraceId: s.lastOtelTraceId,
 				turnId,
+				finalReply: gate.shipped,
+				eval: gate.eval,
 			});
 		} catch (err) {
 			emit(s, "error", {

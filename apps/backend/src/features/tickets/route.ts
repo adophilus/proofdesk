@@ -7,6 +7,7 @@ import {
 } from "@proofdesk/api";
 import { Effect } from "effect";
 import { nanoid } from "nanoid";
+import type { EvidencePack } from "../agent/agent";
 import { TicketRepository } from "./repository";
 import { ticketJson, validateTicket } from "./service";
 
@@ -73,7 +74,17 @@ export const TicketsApiLive = HttpApiBuilder.group(Api, "Tickets", (handlers) =>
 						new NotFoundError({ error: "Ticket not found" }),
 					);
 				}
-				return { ticket: ticketJson(row) };
+				const evRow = yield* repo
+					.findEvidenceByTicket(path.id)
+					.pipe(
+						Effect.mapError(
+							(err) => new UnexpectedError({ error: err.message }),
+						),
+					);
+				const evidence = evRow
+					? (JSON.parse(evRow.evidence_json) as EvidencePack)
+					: null;
+				return { ticket: ticketJson(row), evidence };
 			}),
 		),
 );

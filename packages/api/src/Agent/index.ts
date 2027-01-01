@@ -2,6 +2,7 @@ import { HttpApiGroup } from "@effect/platform";
 import {
 	CreateSessionEndpoint,
 	DeleteSessionEndpoint,
+	EvidenceFileEndpoint,
 	PromptEndpoint,
 	SessionLivenessEndpoint,
 	StreamEndpoint,
@@ -12,4 +13,5 @@ export const AgentApi = HttpApiGroup.make("Agent")
 	.add(PromptEndpoint)
 	.add(StreamEndpoint)
 	.add(SessionLivenessEndpoint)
-	.add(DeleteSessionEndpoint);
+	.add(DeleteSessionEndpoint)
+	.add(EvidenceFileEndpoint);

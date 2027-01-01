@@ -12,6 +12,7 @@
 	"dependencies": {
 		"@effect/platform": "0.82.8",
 		"@effect/platform-node": "0.81.5",
+		"@future-agi/agent-learning-kit": "0.4.1",
 		"@future-agi/omega-core": "1.17.4",
 		"@proofdesk/api": "workspace:^",
 		"bcryptjs": "^3.0.2",

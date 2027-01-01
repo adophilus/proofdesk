@@ -1,9 +1,8 @@
 import { mkdir } from "node:fs/promises";
-import path from "node:path";
-import { dirname } from "node:path";
+import path, { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
-import { scenarioForReport, type Scenario } from "./scenario.js";
+import { type Browser, chromium, type Page } from "playwright";
+import { type Scenario, scenarioForReport } from "./scenario.js";
 
 /**
  * Harness #1 — webapp reproduction.
@@ -23,7 +22,7 @@ export type CheckResult = {
 	verdict: Verdict;
 	screenshotPath: string | null;
 	detail: string;
-}
+};
 
 export type WebappCheckResult = {
 	scenario: Scenario;
@@ -31,7 +30,7 @@ export type WebappCheckResult = {
 	checks: CheckResult[];
 	consoleErrors: string[];
 	durationMs: number;
-}
+};
 
 const VIEWPORT_LIST: ReadonlyArray<{
 	name: "desktop" | "mobile";
@@ -49,7 +48,9 @@ const NAV_TIMEOUT_MS = 10_000;
 
 /** Probe helpers — read-only verdicts over the live page. */
 const probes = {
-	async buttonVisible(page: Page): Promise<{ verdict: Verdict; detail: string }> {
+	async buttonVisible(
+		page: Page,
+	): Promise<{ verdict: Verdict; detail: string }> {
 		const btn = page.locator("#btn-new-task");
 		const visible = await btn.isVisible();
 		return visible
@@ -60,18 +61,27 @@ const probes = {
 				};
 	},
 
-	async persistence(page: Page, turnId: string): Promise<{ verdict: Verdict; detail: string }> {
+	async persistence(
+		page: Page,
+		turnId: string,
+	): Promise<{ verdict: Verdict; detail: string }> {
 		// read the board before and after a hard reload; seeds are written to
 		// localStorage on first visit, so survival across reload is the claim
 		const before = await page.locator(".task").count();
 		if (before === 0) {
-			return { verdict: "cannot-reproduce", detail: "board is empty; nothing to lose" };
+			return {
+				verdict: "cannot-reproduce",
+				detail: "board is empty; nothing to lose",
+			};
 		}
 		const firstTitle = await page.locator(".task .title").first().textContent();
 		await page.reload({ waitUntil: "networkidle" });
 		const after = await page.locator(".task").count();
-		const persisted = await page.evaluate((key) => localStorage.getItem(key), "nimbus.tasks.v1");
-		const kept = persisted !== null && persisted.includes(String(firstTitle));
+		const persisted = await page.evaluate(
+			(key) => localStorage.getItem(key),
+			"nimbus.tasks.v1",
+		);
+		const kept = persisted?.includes(String(firstTitle)) ?? false;
 		return kept && after >= before
 			? {
 					verdict: "cannot-reproduce",
@@ -87,12 +97,17 @@ const probes = {
 		await page.locator("#sort-select").selectOption("due");
 		const titles = await page.locator(".task").evaluateAll((rows) =>
 			rows.map((r) => {
-				const el = r as unknown as { dataset: Record<string, string | undefined> };
+				const el = r as unknown as {
+					dataset: Record<string, string | undefined>;
+				};
 				return { title: el.dataset.title ?? "", due: el.dataset.due ?? "" };
 			}),
 		);
 		if (titles.length < 2) {
-			return { verdict: "cannot-reproduce", detail: "not enough tasks to observe sort order" };
+			return {
+				verdict: "cannot-reproduce",
+				detail: "not enough tasks to observe sort order",
+			};
 		}
 		const today = new Date().toISOString().slice(0, 10);
 		const firstOverdue = titles.findIndex((t) => t.due < today);
@@ -119,9 +134,12 @@ const probes = {
 	async smoke(page: Page): Promise<{ verdict: Verdict; detail: string }> {
 		const brand = await page.locator(".brand").textContent();
 		const tasks = await page.locator(".task").count();
-		const ok = Boolean(brand && brand.includes("Nimbus")) && tasks >= 1;
+		const ok = Boolean(brand?.includes("Nimbus")) && tasks >= 1;
 		return ok
-			? { verdict: "pass", detail: `page renders (${tasks} tasks on the board), no setup errors` }
+			? {
+					verdict: "pass",
+					detail: `page renders (${tasks} tasks on the board), no setup errors`,
+				}
 			: { verdict: "fail", detail: "page did not render its main flows" };
 	},
 };
@@ -136,7 +154,10 @@ const SCENARIO_PROBES: Record<
 	smoke: probes.smoke,
 };
 
-export async function runWebappCheck(report: string, turnId: string): Promise<WebappCheckResult> {
+export async function runWebappCheck(
+	report: string,
+	turnId: string,
+): Promise<WebappCheckResult> {
 	const started = Date.now();
 	const scenario = scenarioForReport(report);
 	const evidenceDir = path.join(EVIDENCE_ROOT, turnId);
@@ -155,20 +176,30 @@ export async function runWebappCheck(report: string, turnId: string): Promise<We
 			});
 			const page = await context.newPage();
 			page.on("console", (msg) => {
-				if (msg.type() === "error") consoleErrors.push(`[${viewportName}] ${msg.text()}`);
+				if (msg.type() === "error")
+					consoleErrors.push(`[${viewportName}] ${msg.text()}`);
 			});
-			page.on("pageerror", (err) => consoleErrors.push(`[${viewportName}] pageerror: ${err.message}`));
+			page.on("pageerror", (err) =>
+				consoleErrors.push(`[${viewportName}] pageerror: ${err.message}`),
+			);
 
 			try {
-				await page.goto(FIXTURE_URL, { waitUntil: "networkidle", timeout: NAV_TIMEOUT_MS });
+				await page.goto(FIXTURE_URL, {
+					waitUntil: "networkidle",
+					timeout: NAV_TIMEOUT_MS,
+				});
 				const probe = await SCENARIO_PROBES[scenario](page, turnId);
-				const shot = path.join(evidenceDir, `${scenario}-${viewportName}.png`);
-				await page.screenshot({ path: shot, fullPage: true });
+				const file = `${scenario}-${viewportName}.png`;
+				await page.screenshot({
+					path: path.join(evidenceDir, file),
+					fullPage: true,
+				});
 				checks.push({
 					name: `${scenario} @ ${viewportName}`,
 					viewport: viewportName,
 					verdict: probe.verdict,
-					screenshotPath: shot,
+					// wire path: {turnId}/{file} — served by GET /api/evidence/:turnId/:file
+					screenshotPath: `${turnId}/${file}`,
 					detail: probe.detail,
 				});
 			} catch (err) {

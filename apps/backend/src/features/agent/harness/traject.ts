@@ -22,7 +22,9 @@ export async function trajectQuery(query: string): Promise<TrajectQueryResult> {
 		body: JSON.stringify({ query }),
 	});
 	if (!res.ok) {
-		throw new Error(`TrajectDB query failed (${res.status}): ${await res.text()}`);
+		throw new Error(
+			`TrajectDB query failed (${res.status}): ${await res.text()}`,
+		);
 	}
 	const body = (await res.json()) as {
 		columns: string[];
@@ -36,7 +38,9 @@ export async function trajectQuery(query: string): Promise<TrajectQueryResult> {
  * Matches the newest root-agent span at-or-after the turn start, which keeps
  * concurrent sessions from cross-contaminating lookups.
  */
-export async function resolveOtelTraceId(turnStartNs: bigint): Promise<string | null> {
+export async function resolveOtelTraceId(
+	turnStartNs: bigint,
+): Promise<string | null> {
 	// omega's OTLP export lands shortly AFTER runAgent resolves — poll briefly
 	const attempts = 6;
 	for (let i = 0; i < attempts; i++) {

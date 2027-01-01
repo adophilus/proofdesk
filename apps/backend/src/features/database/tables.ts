@@ -29,4 +29,16 @@ export interface DB {
 	users: UsersTable;
 	auth_sessions: AuthSessionsTable;
 	tickets: TicketsTable;
+	ticket_evidence: TicketEvidenceTable;
+}
+
+export interface TicketEvidenceTable {
+	id: string;
+	ticket_id: string;
+	turn_id: string;
+	otel_trace_id: string | null;
+	evidence_json: string;
+	eval_json: string | null;
+	screenshots_dir: string | null;
+	created_at: string;
 }

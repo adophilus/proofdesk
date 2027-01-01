@@ -1,8 +1,5 @@
 import { HttpServerRequest } from "@effect/platform";
-import {
-	AuthenticationMiddleware,
-	UnauthorizedError,
-} from "@proofdesk/api";
+import { AuthenticationMiddleware, UnauthorizedError } from "@proofdesk/api";
 import { Effect, Layer } from "effect";
 import { AuthService } from "./service";
 import { SESSION_COOKIE } from "./session-cookie";

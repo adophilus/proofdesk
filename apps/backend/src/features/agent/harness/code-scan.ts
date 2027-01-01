@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { dirname } from "node:path";
+import path, { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scenarioForReport, type Scenario } from "./scenario.js";
+import { type Scenario, scenarioForReport } from "./scenario.js";
 
 /**
  * Harness #2 — static code verification.
@@ -18,7 +17,7 @@ export type ScanFinding = {
 	line: number;
 	snippet: string;
 	relevance: string;
-}
+};
 
 export type CodeScanResult = {
 	scenario: Scenario;
@@ -29,7 +28,7 @@ export type CodeScanResult = {
 		| "suspect-comparator-found"
 		| "no-findings";
 	durationMs: number;
-}
+};
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE_SRC = path.resolve(here, "../../../../../fixture-demo/src");
@@ -52,7 +51,10 @@ function grep(file: string, pattern: RegExp): LineHit[] {
 		.filter((hit) => pattern.test(hit.snippet));
 }
 
-function scanNewTaskButton(): { findings: ScanFinding[]; verdict: CodeScanResult["verdict"] } {
+function scanNewTaskButton(): {
+	findings: ScanFinding[];
+	verdict: CodeScanResult["verdict"];
+} {
 	const media = grep("styles.css", /@media/).map((hit) => hit.line);
 	const rule = grep("styles.css", /btn-new-task/);
 	const hiding = grep("styles.css", /display:\s*none/);
@@ -73,10 +75,16 @@ function scanNewTaskButton(): { findings: ScanFinding[]; verdict: CodeScanResult
 			relevance: `display:none rule present ${media.length > 0 ? `inside a media query (line ${media[0]})` : ""} — hides the button under some viewports`,
 		});
 	}
-	return { findings, verdict: findings.length > 0 ? "suspect-rule-found" : "no-findings" };
+	return {
+		findings,
+		verdict: findings.length > 0 ? "suspect-rule-found" : "no-findings",
+	};
 }
 
-function scanPersistence(): { findings: ScanFinding[]; verdict: CodeScanResult["verdict"] } {
+function scanPersistence(): {
+	findings: ScanFinding[];
+	verdict: CodeScanResult["verdict"];
+} {
 	const writes = grep("store.ts", /localStorage\.setItem/);
 	const reads = grep("store.ts", /localStorage\.getItem/);
 	const findings: ScanFinding[] = [
@@ -96,7 +104,10 @@ function scanPersistence(): { findings: ScanFinding[]; verdict: CodeScanResult["
 	return { findings, verdict: "persistence-present" };
 }
 
-function scanDueSort(): { findings: ScanFinding[]; verdict: CodeScanResult["verdict"] } {
+function scanDueSort(): {
+	findings: ScanFinding[];
+	verdict: CodeScanResult["verdict"];
+} {
 	const comparator = grep("store.ts", /localeCompare|\.sort\(/);
 	const findings: ScanFinding[] = comparator.map((hit) => ({
 		file: "apps/fixture-demo/src/store.ts",
@@ -107,7 +118,10 @@ function scanDueSort(): { findings: ScanFinding[]; verdict: CodeScanResult["verd
 			: "sort logic nearby",
 	}));
 	const hasSuspect = findings.some((f) => f.relevance.startsWith("SUSPECT"));
-	return { findings, verdict: hasSuspect ? "suspect-comparator-found" : "no-findings" };
+	return {
+		findings,
+		verdict: hasSuspect ? "suspect-comparator-found" : "no-findings",
+	};
 }
 
 export async function runCodeScan(report: string): Promise<CodeScanResult> {
