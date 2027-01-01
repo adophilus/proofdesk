@@ -12,6 +12,8 @@ export interface ToolEvent {
 	type: "tool";
 	name: string;
 	state: "start" | "end";
+	/** end events only — false when the tool call itself errored */
+	ok?: boolean;
 	args?: unknown;
 	result?: unknown;
 }
@@ -56,6 +58,7 @@ export function parseEvent(raw: string, type: string): AgentChatEvent | null {
 					type: "tool",
 					name: String(data.name ?? ""),
 					state: data.state === "end" ? "end" : "start",
+					ok: typeof data.ok === "boolean" ? data.ok : undefined,
 					args: data.args,
 					result: data.result,
 				};
@@ -99,6 +102,7 @@ export interface ToolPart {
 	id: string;
 	name: string;
 	state: "start" | "end";
+	ok?: boolean;
 	args?: unknown;
 	result?: unknown;
 }

@@ -10,7 +10,7 @@ import {
 	Trash2,
 	X,
 } from "lucide-react";
-import { Component, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Streamdown } from "streamdown";
 import { Badge } from "@/components/ui/badge";
@@ -42,15 +42,12 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import {
 	Trace,
-	TraceCollapsible,
-	TraceCollapsibleContent,
-	TraceCollapsibleTrigger,
-	TraceDescription,
 	TraceIcon,
 	TraceLine,
 	TraceTitle,
 } from "@/components/ui/trace";
 import { api } from "../lib/apiClient";
+import { sanitizeMarkdown } from "../lib/utils";
 import { useAgent } from "./context";
 import { AGENT_MOCK } from "./mock";
 import {
@@ -59,91 +56,84 @@ import {
 	loadSessions,
 	relativeTime,
 } from "./sessions";
-import type { ToolPart, Turn } from "./types";
-import { toolLabel } from "./types";
+import type { DoneEval, Turn } from "./types";
+import { deriveTurnVerdict, gateStamp, ToolCard } from "./ToolCard";
 
 const AGENT_NAME = "ProofDesk Agent";
 
-// ——— markdown sanitize ———
-// Models write "~$383" for approximations; GFM single-tilde strikethrough turns
-// everything between two tildes into <del>. Escape lone tildes (keep ~~ pairs).
-function sanitizeMarkdown(text: string): string {
-	return text.replace(/(^|[^~\\])~(?!~)/g, "$1\\~");
-}
+// ——— tool events → verification activity cards (see ToolCard.tsx) ———
 
-// ——— tool event → thin process line ——
-
-const SUMMARY_BITS: Record<string, string> = {
-	triage_report: "report parsed",
-	code_scan: "repo scanned",
-	webapp_repro: "surface exercised",
-	mobile_repro: "surface exercised",
-};
-
-/** TEMP diagnostics: bubble the real error instead of blanking the app. */
-class SafeToolTrace extends Component<{ part: ToolPart }> {
-	state = { err: null as Error | null };
-	static getDerivedStateFromError(err: Error) {
-		return { err };
-	}
-	componentDidCatch(err: Error) {
-		console.error("[Agent] ToolTrace crashed:", err);
-	}
-	render() {
-		if (this.state.err) {
-			return (
-				<Trace>
-					<TraceLine status="error">
-						<TraceTitle>Trace line failed (see console)</TraceTitle>
-					</TraceLine>
-				</Trace>
-			);
-		}
-		return <ToolTrace part={this.props.part} />;
-	}
-}
-
-function ToolTrace({ part }: { part: ToolPart }) {
-	const label = toolLabel(part.name);
-
-	if (part.state === "start") {
-		return (
-			<Trace>
-				<TraceLine status="running">
-					<TraceIcon>
-						<Spinner />
-					</TraceIcon>
-					<TraceTitle>{label}…</TraceTitle>
-				</TraceLine>
-			</Trace>
-		);
-	}
-
-	const bit = SUMMARY_BITS[part.name];
-
+function VerdictChip({
+	label,
+	tone,
+}: {
+	label: string;
+	tone: { chip: string; dot: string };
+}) {
 	return (
-		<Trace>
-			<TraceCollapsible>
-				<TraceCollapsibleTrigger>
-					<TraceLine>
-						<TraceIcon>
-							<span
-								className="size-1.5 rounded-full bg-sky-600"
-								aria-hidden="true"
-							/>
-						</TraceIcon>
-						<TraceTitle>{label}</TraceTitle>
-						{bit && <TraceDescription>· {bit}</TraceDescription>}
-					</TraceLine>
-				</TraceCollapsibleTrigger>
-				<TraceCollapsibleContent>
-					<pre className="overflow-x-auto rounded-lg bg-muted/60 p-2.5 font-mono text-xs text-muted-foreground">
-						{JSON.stringify({ args: part.args, result: part.result }, null, 2)}
-					</pre>
-				</TraceCollapsibleContent>
-			</TraceCollapsible>
-		</Trace>
+		<span
+			className={cn(
+				"inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-2 font-mono text-[10px] font-semibold tracking-wide uppercase",
+				tone.chip,
+			)}
+		>
+			<span aria-hidden="true" className={cn("size-1.5 rounded-full", tone.dot)} />
+			{label}
+		</span>
 	);
+}
+
+/** The shipped reply reads as a verdict: derived status + gate stamp in the
+ * header strip, the reply itself inside. Evidence references in the markdown
+ * (inline code: screenshot paths, file:line) get the check-affordance style. */
+function VerdictFrame({
+	verdict,
+	gate,
+	children,
+}: {
+	verdict: NonNullable<ReturnType<typeof deriveTurnVerdict>>;
+	gate: DoneEval | null;
+	children: React.ReactNode;
+}) {
+	const stamp = gateStamp(gate);
+	return (
+		<div
+			data-verdict-frame
+			className={cn(
+				"mt-2 animate-in fade-in slide-in-from-bottom-1 overflow-hidden rounded-xl border border-l-4 bg-card shadow-xs duration-300 motion-reduce:animate-none",
+				verdict.overall.tone.edge,
+			)}
+		>
+			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border/70 bg-muted/40 px-3 py-2">
+				<span className="text-[10px] font-bold tracking-widest text-muted-foreground uppercase">
+					Verdict
+				</span>
+				<VerdictChip label={verdict.overall.label} tone={verdict.overall.tone} />
+				<span className="font-mono text-[10px] text-muted-foreground">
+					{verdict.checksRun} checks · {verdict.findings} code findings
+				</span>
+				{stamp && (
+					<span className="ml-auto font-mono text-[10px] font-semibold text-muted-foreground">
+						{stamp}
+					</span>
+				)}
+			</div>
+			<div className="sd-evidence px-3 py-2.5">{children}</div>
+		</div>
+	);
+}
+
+function turnGate(turn: Turn): DoneEval | null {
+	for (const p of turn.parts) {
+		if (
+			p.kind === "tool" &&
+			p.name === "groundedness_eval" &&
+			p.state === "end"
+		) {
+			return (p.result ?? null) as DoneEval | null;
+		}
+	}
+	return null;
 }
 
 // ——— one turn ———
@@ -166,14 +156,28 @@ function TurnView({ turn, streaming }: { turn: Turn; streaming: boolean }) {
 			</MessageScrollerItem>
 		);
 	}
+	const verdict = streaming ? null : deriveTurnVerdict(turn.parts);
+	const gate = turnGate(turn);
+	// the LAST text part is the shipped reply — it gets the verdict frame;
+	// earlier text parts (a lead-in line before tool calls) render plain.
+	let lastTextId: string | null = null;
+	for (let i = turn.parts.length - 1; i >= 0; i--) {
+		const p = turn.parts[i];
+		if (p?.kind === "text") {
+			lastTextId = p.id;
+			break;
+		}
+	}
 	return (
 		<MessageScrollerItem scrollAnchor>
 			<Message align="start">
 				<MessageContent>
-					{turn.parts.map((part) =>
-						part.kind === "text" ? (
+					{turn.parts.map((part) => {
+						if (part.kind === "tool") {
+							return <ToolCard key={part.id} part={part} />;
+						}
+						const body = (
 							<Streamdown
-								key={part.id}
 								isAnimating={streaming}
 								// mermaid omitted: the mermaid package is not installed, so diagrams
 								// can never render (2.8.2 equivalent of disableMermaid)
@@ -181,10 +185,20 @@ function TurnView({ turn, streaming }: { turn: Turn; streaming: boolean }) {
 							>
 								{sanitizeMarkdown(part.text)}
 							</Streamdown>
-						) : (
-							<SafeToolTrace key={part.id} part={part} />
-						),
-					)}
+						);
+						if (verdict && part.id === lastTextId) {
+							return (
+								<VerdictFrame
+									key={part.id}
+									verdict={verdict}
+									gate={gate}
+								>
+									{body}
+								</VerdictFrame>
+							);
+						}
+						return <div key={part.id}>{body}</div>;
+					})}
 					{streaming && turn.parts.length === 0 && (
 						<Trace>
 							<TraceLine status="running">
@@ -260,9 +274,7 @@ function HandoffBar() {
 	const [err, setErr] = useState<string | null>(null);
 
 	if (!done || !done.turnId || chatState.status === "streaming") return null;
-	const evalLine = done.eval
-		? `${done.eval.evalName} ${done.eval.score.toFixed(2)} — ${done.eval.verdict}`
-		: "no eval recorded";
+	const stamp = gateStamp(done.eval) ?? "no gate recorded";
 
 	async function createTicket() {
 		if (!done) return;
@@ -294,7 +306,10 @@ function HandoffBar() {
 				className="size-3.5 shrink-0 text-muted-foreground"
 				aria-hidden
 			/>
-			<span className="font-medium text-foreground">{evalLine}</span>
+			<span className="font-medium text-foreground">Evidence pack ready</span>
+			<span className="font-mono text-[10px] font-semibold text-muted-foreground">
+				{stamp}
+			</span>
 			{ticket ? (
 				<Link
 					to={`/tickets/${ticket.id}`}

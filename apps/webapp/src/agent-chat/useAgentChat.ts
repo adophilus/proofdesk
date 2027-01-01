@@ -187,6 +187,7 @@ export function useAgentChat(): AgentChat {
 							parts[idx] = {
 								...target,
 								state: "end",
+								ok: ev.ok,
 								args: ev.args,
 								result: ev.result,
 							};
@@ -198,6 +199,7 @@ export function useAgentChat(): AgentChat {
 						id: nextId(),
 						name: ev.name,
 						state: ev.state,
+						ok: ev.ok,
 						args: ev.args,
 						result: ev.result,
 					};

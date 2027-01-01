@@ -88,6 +88,12 @@
 	}
 }
 
+/* Evidence affordance — inside the shipped reply's verdict frame, inline code
+   (screenshot paths, file:line refs) reads as a cited evidence chip. */
+.sd-evidence :not(pre) > code {
+	@apply rounded-sm border border-sky-200 bg-sky-50 px-1 py-px font-mono text-[0.85em] font-medium text-sky-800;
+}
+
 /* Reveal-on-scroll (see lib/useReveal): fade/slide up once, then rest */
 .reveal {
 	opacity: 0;
