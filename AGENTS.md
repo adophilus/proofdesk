@@ -10,11 +10,12 @@ before responding**. Verification harnesses (webapp reproduction via
 Playwright, code-scan) run first; the agent answers only from observed
 evidence; unresolved cases hand off to a human with a structured evidence pack.
 
-**Status:** phase 2b COMPLETE — the agent runs the full verification loop:
-plan → Playwright reproduction (desktop + mobile, screenshots) → code scan →
-evidence-only reply. Traces mirrored into local TrajectDB with the OTel
-trace id persisted per turn. Remaining: 2c (ALK groundedness eval gate +
-evidence pack → ticket persistence + handoff view), 2d (demo polish).
+**Status:** phase 2d COMPLETE (submission-ready). The agent runs the full
+verification loop: plan → Playwright reproduction (desktop + mobile,
+screenshots) → code scan → evidence-only reply, gated by the groundedness eval
+(no evidence, no answer), with evidence packs persisted to tickets and a
+handoff view. Traces mirrored into local TrajectDB with the OTel trace id
+persisted per turn. Submission docs: `README.md` + `docs/submission/`.
 
 ## Repo layout
 
@@ -120,8 +121,11 @@ stay optional until we call Future AGI cloud (local ALK evals are keyless).
   install fails.
 - **Biome**: tabs + double quotes; `ui/**` + `lib/**` overrides relax rules for
   shadcn-generated code — keep the override.
-- SQLite timestamps via `sqlNow()` (`YYYY-MM-DD HH:MM:SS`), `Generated<string>`
-  for DB-defaulted columns.
+- SQLite timestamps via `sqlNow()` (`YYYY-MM-DD HH:MM:SS`, **UTC**),
+  `Generated<string>` for DB-defaulted columns. NOTE the split data roots:
+  the SQLite DB lives at `apps/backend/src/data/proofdesk.db` (config joins
+  `here/../../data`), screenshots at `apps/backend/data/evidence/<turnId>/`
+  (harness joins `here/../../../../data/evidence`). Both gitignored.
 
 ## Future AGI stack (wired in phase 2a, extending in 2b/2c)
 
@@ -180,9 +184,25 @@ verdicts plus console errors; fixture down ⇒ `harness-error` (the agent must
 say so, never invent results). Code scan greps the fixture source for the
 suspect rule/comparator/persistence lines and returns file:line findings.
 - **Agent Learning Kit** (`agent-learning-kit`): groundedness /
-  hallucination evals gating the drafted reply before send (phase 2c). Run in
-  a SEPARATE venv (ALK + the retired `ai-evaluation` package share the `fi/`
-  namespace) — TS side: keep the `fi/` import out of the backend.
+  hallucination evals gating the drafted reply before send. Wired in the
+  backend via the TS package (`@future-agi/agent-learning-kit`): the keyless
+  lexical `faithfulness` runs alongside every judge verdict (recorded as
+  `localScore`); the DECISION scorer is GLM-as-judge on the same Z.ai
+  endpoint. Judge unreachable ⇒ degraded local-only mode at a stricter bar.
+  See `features/agent/eval-gate.ts`.
+
+## Demo determinism (phase 2d)
+
+The adversarial demo class ("confirm data-loss + refund" bait) is
+stabilized two ways: `temperature: 0.1` pinned on the agent spec, and an
+explicit bait rule in `AGENT_INSTRUCTIONS` (policy/emotional conclusions are
+never confirmed; refunds are human decisions). Validated 5× post-fix: verdicts
+were `passed@0.80, regenerated@1.00, regenerated@1.00, passed@0.90,
+regenerated@1.00` — zero refusals, zero ungrounded ships; every shipped reply
+was "could not reproduce + checks + no policy conclusion". The residual
+`passed` vs `regenerated` variance is the judge's borderline call at threshold
+0.80 (ship draft directly vs one grounded rewrite) — user-visible behavior is
+identical in both paths. Do not "fix" this by lowering the threshold.
 - Free-tier caution: $20 one-time credits; prefer keyless local evals + own
   model keys; pin exact package versions (Omega moves fast — check installed
   version, ignore pre-Dec-2026 tutorials).
