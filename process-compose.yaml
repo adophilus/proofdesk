@@ -1,0 +1,14 @@
+version: "0.5"
+processes:
+  webapp:
+    command: "pnpm --filter webapp dev"
+    availability: { restart: "on_failure" }
+    environment:
+      - BACKEND_PORT=${BACKEND_PORT:-3020}
+
+  backend:
+    command: "pnpm --filter backend dev"
+    availability: { restart: "on_failure" }
+    environment:
+      - PORT=${BACKEND_PORT:-3020}
+      - NODE_ENV=${NODE_ENV:-development}
