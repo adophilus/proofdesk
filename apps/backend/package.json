@@ -10,9 +10,10 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@proofdesk/api": "workspace:^",
 		"@effect/platform": "0.82.8",
 		"@effect/platform-node": "0.81.5",
+		"@future-agi/omega-core": "1.17.4",
+		"@proofdesk/api": "workspace:^",
 		"bcryptjs": "^3.0.2",
 		"better-sqlite3": "^12.4.1",
 		"effect": "3.16.5",

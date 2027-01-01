@@ -9,3 +9,7 @@ allowBuilds:
   protobufjs: true
   "@parcel/watcher": true
   msgpackr-extract: true
+
+minimumReleaseAgeExclude:
+  - '@future-agi/omega-core@1.17.4'
+  - '@future-agi/omega-memory@1.17.4'

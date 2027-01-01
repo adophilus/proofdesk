@@ -23,6 +23,9 @@ importers:
       '@effect/platform-node':
         specifier: 0.81.5
         version: 0.81.5(@effect/cluster@0.34.5(@effect/platform@0.82.8(effect@3.16.5))(@effect/rpc@0.59.9(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(@effect/sql@0.35.8(@effect/experimental@0.46.8(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(effect@3.16.5))(@effect/platform@0.82.8(effect@3.16.5))(@effect/rpc@0.59.9(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(@effect/sql@0.35.8(@effect/experimental@0.46.8(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(@effect/platform@0.82.8(effect@3.16.5))(effect@3.16.5))(effect@3.16.5)
+      '@future-agi/omega-core':
+        specifier: 1.17.4
+        version: 1.17.4
       '@proofdesk/api':
         specifier: workspace:^
         version: link:../../packages/api
@@ -609,6 +612,14 @@ packages:
 
   '@fontsource-variable/public-sans@5.3.1':
     resolution: {integrity: sha512-CqFfKAccDwwTjSB+8xcAyiCbOcd9V35/Jm/X01OjmAkzTX5+MO78vw09oNfX9qxYcdEf+/wTc0X0SjcEIkMXEQ==}
+
+  '@future-agi/omega-core@1.17.4':
+    resolution: {integrity: sha512-6M7jI5RqsGbKESTzevGpDQP2j/SbnL1tptdDj/qEG3Lt11RwBjvjcv9c+013BtzdMT/Ik9t1J8HqOHj+dAEgtQ==}
+    engines: {node: '>=22.18.0'}
+
+  '@future-agi/omega-memory@1.17.4':
+    resolution: {integrity: sha512-qTcG8YCTZ3n5pR0CgwQRe26fVj0MeWxQtHG1yNEa7zSyeM6EZPSIgQO9mKyGnl6EnU0uD2y83TV5irv3HzVWew==}
+    engines: {node: '>=22.18.0'}
 
   '@isaacs/nonrecursive-glob-match@1.1.14':
     resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
@@ -4194,6 +4205,12 @@ snapshots:
   '@floating-ui/utils@0.2.13': {}
 
   '@fontsource-variable/public-sans@5.3.1': {}
+
+  '@future-agi/omega-core@1.17.4':
+    dependencies:
+      '@future-agi/omega-memory': 1.17.4
+
+  '@future-agi/omega-memory@1.17.4': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.14': {}
 
