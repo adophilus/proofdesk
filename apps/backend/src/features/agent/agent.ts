@@ -5,6 +5,9 @@ import {
 	runAgent,
 	tool,
 } from "@future-agi/omega-core";
+import { runCodeScan } from "./harness/code-scan";
+import { runWebappCheck, type WebappCheckResult } from "./harness/webapp-check";
+import { resolveOtelTraceId } from "./harness/traject";
 
 /**
  * Real Omega agent (phase 2a).
@@ -33,6 +36,14 @@ export interface AgentSession {
 	history: Message[];
 	/** traceId of the most recent completed turn (TrajectDB lookup) */
 	lastTraceId?: string;
+	/** OTel W3C trace id of the most recent completed turn (TrajectDB join key) */
+	lastOtelTraceId?: string;
+	/** evidence bundle of the most recent completed turn (phase-2c pack input) */
+	lastEvidence?: {
+		turnId: string;
+		webapp?: WebappCheckResult;
+		codeScan?: unknown;
+	};
 }
 
 export const sessions = new Map<string, AgentSession>();
@@ -90,39 +101,72 @@ const provider = new ChatCompletionsCompatibleProvider({
 });
 
 // ── tools ───────────────────────────────────────────────────────────────────
-// Placeholder for the phase-2b harness pipeline. Exercising the tool-calling
-// flow end-to-end now; the real body runs the Playwright + code-scan
-// verification harnesses and returns observed evidence.
+// The verification pipeline: plan → reproduce (webapp) → locate (code scan).
+// Every tool result the model sees is OBSERVED EVIDENCE; the response rule is
+// evidence-only (nothing may be claimed that a tool result does not support).
 
-const triageReport = tool({
-	name: "triage_report",
+const planChecks = tool({
+	name: "plan_checks",
 	description:
-		"Log a user's support report and return the planned verification checks. The checks have NOT been run yet.",
+		"Draft 2-4 concrete verification checks BEFORE running anything. Call this first, with the checks you intend to run and what each would prove.",
+	inputSchema: {
+		report: "string",
+		checks: ["string"],
+	},
+	execute: (input) => {
+		const checks = Array.isArray(input.checks)
+			? input.checks.filter((c) => typeof c === "string" && c.trim())
+			: [];
+		if (checks.length === 0) {
+			return {
+				status: "rejected",
+				plan: [],
+				nextStep: "no checks drafted — draft 2-4 named checks and call plan_checks again",
+			};
+		}
+		return {
+			status: "planned",
+			plan: checks,
+			nextStep: "now run run_webapp_check with the user's report, then run_code_scan",
+		};
+	},
+});
+
+const webappCheck = tool({
+	name: "run_webapp_check",
+	description:
+		"Reproduce the reported behavior against the LIVE product in a real browser: desktop AND mobile viewports, with screenshots. Returns per-viewport verdicts and evidence paths.",
 	inputSchema: { report: "string" },
-	execute: (input) => ({
-		status: "queued",
-		report: typeof input.report === "string" ? input.report : "",
-		plannedChecks: [
-			"webapp_repro: reproduce the reported behavior on the live surface (phase 2b)",
-			"code_scan: locate the responsible code path (phase 2b)",
-		],
-	}),
+	execute: (input) =>
+		runWebappCheck(typeof input.report === "string" ? input.report : "", `turn_${nanoid(8)}`),
+});
+
+const codeScan = tool({
+	name: "run_code_scan",
+	description:
+		"Static scan of the product source: locate the code path the report is about and surface exact lines. Fast, no browser.",
+	inputSchema: { report: "string" },
+	execute: (input) => runCodeScan(typeof input.report === "string" ? input.report : ""),
 });
 
 // ── agent spec ──────────────────────────────────────────────────────────────
 
-const AGENT_INSTRUCTIONS = `You are the ProofDesk frontline support agent. A user filed a report (a bug, broken behavior, or feedback). For each report:
+const AGENT_INSTRUCTIONS = `You are the ProofDesk frontline support agent. A user filed a report (a bug, broken behavior, or feedback). You VERIFY before you answer — never from memory or plausibility. For each report:
 
-1. Restate what the user reported in one or two sentences, so they know you understood.
-2. Call the triage_report tool once with their report, verbatim and unabridged.
-3. Then reply to the user with:
-   - the verification checks that are now queued (from the tool result),
-   - an honest status line: nothing has been verified yet — the checks run next.
+1. Restate what the user reported in one or two sentences.
+2. Call plan_checks with 2-4 concrete named checks and what each would prove.
+3. Run run_webapp_check with the user's report verbatim, then run_code_scan with it too.
+4. Reply ONLY from the tool results, structured as:
+   - Repro status: reproduced / could not reproduce / check failed to run
+   - Checks run: each check and its verdict (desktop vs mobile when they differ)
+   - Evidence: cite the screenshot paths and code lines the tools returned
+   - Next step: what should happen now (fix, workaround, escalation)
 
 Hard rules:
-- You have NO verification evidence until a tool result says a check ran and what it observed. NEVER claim you reproduced, verified, confirmed or fixed anything.
-- If you don't know something, say "I don't know" plainly instead of guessing.
-- Keep the reply short and concrete. No speculation about causes you have not observed.`;
+- NEVER claim you reproduced, verified, confirmed or fixed anything unless a tool result says so. If run_webapp_check returns harness-error, say the check infrastructure failed — do NOT guess what the result would have been.
+- If the evidence contradicts the report, say plainly "could not reproduce" and list exactly what you verified instead. That is a success, not an apology.
+- If you don't know something, say "I don't know" instead of guessing.
+- Keep the reply short and concrete.`;
 
 const contentText = (content: string | Message["content"]): string => {
 	if (typeof content === "string") return content;
@@ -163,6 +207,8 @@ export function promptAgent(
 	}
 	s.busy = true;
 	s.lastActivity = Date.now();
+	const turnId = `turn_${nanoid(8)}`;
+	const turnStartNs = BigInt(Date.now()) * 1_000_000n;
 
 	const done = (async () => {
 		try {
@@ -171,7 +217,7 @@ export function promptAgent(
 					name: "ProofDesk frontline agent",
 					instructions: AGENT_INSTRUCTIONS,
 					model: AGENT_PROVIDER_ID,
-					tools: [triageReport],
+					tools: [planChecks, webappCheck, codeScan],
 				},
 				message,
 				{
@@ -196,20 +242,35 @@ export function promptAgent(
 							});
 						},
 						onToolExecutionSettled: (result) => {
+							const payload = result.ok ? result.content : (result.error ?? "failed");
+							// stash harness evidence for the phase-2c evidence pack
+							s.lastEvidence ??= { turnId };
+							if (result.ok && result.name === "run_webapp_check") {
+								s.lastEvidence.webapp = payload as WebappCheckResult;
+							}
+							if (result.ok && result.name === "run_code_scan") {
+								s.lastEvidence.codeScan = payload;
+							}
 							emit(s, "tool", {
 								name: result.name,
 								state: "end",
 								ok: result.ok,
-								result: result.ok ? result.content : (result.error ?? "failed"),
+								result: payload,
 							});
 						},
 					},
 				},
 			);
 			s.lastTraceId = output.traceId;
+			// resolve the OTel W3C join key — omega's traceId is NOT the OTel id
+			s.lastOtelTraceId = (await resolveOtelTraceId(turnStartNs)) ?? undefined;
 			s.history.push({ role: "user", content: message });
 			s.history.push({ role: "assistant", content: contentText(output.content) });
-			emit(s, "done", { traceId: output.traceId });
+			emit(s, "done", {
+				traceId: output.traceId,
+				otelTraceId: s.lastOtelTraceId,
+				turnId,
+			});
 		} catch (err) {
 			emit(s, "error", {
 				message:

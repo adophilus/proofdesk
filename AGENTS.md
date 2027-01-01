@@ -10,10 +10,11 @@ before responding**. Verification harnesses (webapp reproduction via
 Playwright, code-scan) run first; the agent answers only from observed
 evidence; unresolved cases hand off to a human with a structured evidence pack.
 
-**Status:** auth + ticket intake + REAL Omega agent chat over SSE (GLM via
-Z.ai coding plan), traces mirrored into local TrajectDB. Harnesses (Playwright
-repro + code-scan) are phase 2b — `triage_report` is a stub until then; ALK
-eval gate is phase 2c.
+**Status:** phase 2b COMPLETE — the agent runs the full verification loop:
+plan → Playwright reproduction (desktop + mobile, screenshots) → code scan →
+evidence-only reply. Traces mirrored into local TrajectDB with the OTel
+trace id persisted per turn. Remaining: 2c (ALK groundedness eval gate +
+evidence pack → ticket persistence + handoff view), 2d (demo polish).
 
 ## Repo layout
 
@@ -25,6 +26,7 @@ direnv). pnpm@11 workspace + Nx; Biome for lint/format (tabs, double quotes).
 | --- | --- |
 | `apps/backend` | Effect-TS `HttpApiBuilder` feature modules + Kysely SQLite, port 3020 |
 | `apps/webapp` | Vite + React 19 + Tailwind v4 + shadcn (radix-nova), port 3021, direct calls + CORS (no vite proxy) |
+| `apps/fixture-demo` | the synthetic "product under test" (Nimbus task board), plain Vite + vanilla TS, port 3022 — deliberately carries the 3 scripted failure classes the harnesses verify against |
 | `packages/api` | typed Effect `HttpApi` contract — System, Auth, AuthMe, Tickets, Agent groups |
 | `packages/api-client` | typed client + `AgentStream` (SSE EventSource wrapper); webapp still uses its hand-typed stand-in `src/lib/apiClient.ts` (same surface) |
 
@@ -66,7 +68,8 @@ Convention: first port = main API; webapp = second, hardcoded in the webapp
 | 3020 | API | `PORT` env, default in `features/config` |
 | 3021 | webapp | hardcoded in `apps/webapp/package.json` dev script |
 | 4318 | TrajectDB | OTLP ingest + HTTP query API (`POST /api/v1/query`), podman container, loopback only |
-| 3022–3029 | reserved | phase-2b: fixture-demo product + harness targets |
+| 3022 | fixture-demo | "Nimbus" — the demo product the harnesses test |
+| 3023–3029 | reserved | phase-2c/2d |
 
 ### TrajectDB (podman)
 
@@ -138,6 +141,44 @@ stay optional until we call Future AGI cloud (local ALK evals are keyless).
 - **TraceAI npm packages**: NOT needed for the omega→TrajectDB path (the
   built-in sink covers it). Re-evaluate only if we instrument non-omega code
   paths (e.g. harness internals outside the agent loop).
+- **Turn → trace join**: `features/agent/harness/traject.ts` polls TrajectDB
+  (up to 6s — OTLP export lands shortly after runAgent resolves) for the
+  newest `proofdesk-frontline-agent.run` span at-or-after the turn start, and
+  stores that OTel trace id on the session (`lastOtelTraceId`, rides the
+  `done` SSE event). This is the evidence-pack join key for 2c.
+
+## Verification harnesses (phase 2b)
+
+Both harnesses live in `apps/backend/src/features/agent/harness/` and are
+exposed as omega tools (`plan_checks`, `run_webapp_check`, `run_code_scan`).
+
+**Playwright install** — pinned `playwright@1.65.1` because the machine's
+browser cache (`~/Library/Caches/ms-playwright`) holds chromium-1255, which
+is exactly 1.65.1's revision (1.66.x wants 1260 and its CDN download fails
+here). `pnpm install` runs with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` (see
+root `.env`); the browsers themselves come via:
+
+```bash
+pnpm harness:install     # playwright install chromium (cache hit, instant)
+```
+
+**Scenario mapping** — deterministic keyword rules in
+`harness/scenario.ts` (priority order, first hit wins; no hit → generic
+`smoke` check):
+
+| Scenario | Class | Trigger keywords (informal) |
+| --- | --- | --- |
+| `new-task-button` | A — reproducible | button/new task/mobile/can't see… |
+| `task-persistence` | B — NOT reproducible | lost/deleted/disappeared/reload… |
+| `due-sort` | C — partial (wrong comparator) | sort/order/due/overdue… |
+| `smoke` | fallback | anything else |
+
+**Evidence** — screenshots go to `apps/backend/data/evidence/<turnId>/`
+(gitignored). Webapp checks run desktop (1280×800) + mobile (390×844) and
+return per-viewport `pass | fail | cannot-reproduce | harness-error`
+verdicts plus console errors; fixture down ⇒ `harness-error` (the agent must
+say so, never invent results). Code scan greps the fixture source for the
+suspect rule/comparator/persistence lines and returns file:line findings.
 - **Agent Learning Kit** (`agent-learning-kit`): groundedness /
   hallucination evals gating the drafted reply before send (phase 2c). Run in
   a SEPARATE venv (ALK + the retired `ai-evaluation` package share the `fi/`

@@ -9,7 +9,8 @@
 		"dev": "process-compose up",
 		"build": "nx run-many -t build --nxBail",
 		"lint": "nx run-many -t lint --nxBail",
-		"typecheck": "nx run-many -t typecheck --nxBail"
+		"typecheck": "nx run-many -t typecheck --nxBail",
+		"harness:install": "pnpm --filter backend exec playwright install chromium"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.4.5",

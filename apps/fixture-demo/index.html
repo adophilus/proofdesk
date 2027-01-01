@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Nimbus — team task board</title>
+	</head>
+	<body>
+		<div id="app">
+			<header class="topbar">
+				<span class="brand">☁️ Nimbus</span>
+				<span class="tagline">a tiny team task board</span>
+				<button id="btn-new-task" class="btn-new-task" type="button">＋ New task</button>
+			</header>
+			<main>
+				<div class="controls">
+					<select id="sort-select" aria-label="Sort tasks">
+						<option value="created">Sort: newest first</option>
+						<option value="due">Sort: by due date</option>
+					</select>
+					<span id="task-count" class="task-count"></span>
+				</div>
+				<section id="composer" class="composer" hidden>
+					<input id="new-title" type="text" placeholder="Task title" />
+					<input id="new-due" type="date" />
+					<button id="btn-add" type="button">Add</button>
+				</section>
+				<ul id="task-list" class="task-list"></ul>
+			</main>
+		</div>
+		<script type="module" src="/src/main.ts"></script>
+	</body>
+</html>

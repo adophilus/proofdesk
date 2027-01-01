@@ -20,6 +20,11 @@ processes:
       - ZAI_API_KEY=${ZAI_API_KEY}
       - ZAI_BASE_URL=${ZAI_BASE_URL}
 
+  fixture-demo:
+    # the synthetic "product under test" (Nimbus task board) — harness target
+    command: "pnpm --filter fixture-demo dev"
+    availability: { restart: "on_failure" }
+
   trajectdb:
     # local TrajectDB in podman (linux-amd64 image; the darwin release is arm64-only
     # and this Mac is Intel). Create once: see AGENTS.md "TrajectDB (podman)".
