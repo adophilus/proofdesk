@@ -1,0 +1,28 @@
+{
+	"name": "backend",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "tsx watch src/main.ts",
+		"start": "tsx src/main.ts",
+		"lint": "biome lint",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@proofdesk/api": "workspace:^",
+		"@effect/platform": "0.82.8",
+		"@effect/platform-node": "0.81.5",
+		"bcryptjs": "^3.0.2",
+		"better-sqlite3": "^12.4.1",
+		"effect": "3.16.5",
+		"kysely": "^0.28.2",
+		"nanoid": "^5.1.6"
+	},
+	"devDependencies": {
+		"@types/better-sqlite3": "^7.6.13",
+		"@types/node": "^22.10.0",
+		"tsx": "^4.20.0",
+		"typescript": "^5.9.0"
+	}
+}
