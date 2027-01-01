@@ -12,3 +12,18 @@ processes:
     environment:
       - PORT=${BACKEND_PORT:-3020}
       - NODE_ENV=${NODE_ENV:-development}
+      # omega's default trace sink exports OTLP when this is set; TrajectDB
+      # ingests OTLP/HTTP POST /v1/traces on the same port it serves queries.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}
+      # our own TrajectDB query client (evidence-pack lookups, phase 2b/2c)
+      - TRAJECTDB_URL=${TRAJECTDB_URL:-http://127.0.0.1:4318}
+      - ZAI_API_KEY=${ZAI_API_KEY}
+      - ZAI_BASE_URL=${ZAI_BASE_URL}
+
+  trajectdb:
+    # local TrajectDB in podman (linux-amd64 image; the darwin release is arm64-only
+    # and this Mac is Intel). Create once: see AGENTS.md "TrajectDB (podman)".
+    # `start -a` attaches the existing container; data persists in the
+    # `trajectdb_data` volume across restarts.
+    command: "podman start -a trajectdb"
+    availability: { restart: "on_failure" }

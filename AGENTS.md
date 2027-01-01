@@ -10,9 +10,10 @@ before responding**. Verification harnesses (webapp reproduction via
 Playwright, code-scan) run first; the agent answers only from observed
 evidence; unresolved cases hand off to a human with a structured evidence pack.
 
-**Skeleton status:** auth + ticket intake + agent chat over SSE with a
-scripted verification-plan agent (no model calls yet). Future AGI platform
-integration is phase 2 — see "Future AGI stack" below.
+**Status:** auth + ticket intake + REAL Omega agent chat over SSE (GLM via
+Z.ai coding plan), traces mirrored into local TrajectDB. Harnesses (Playwright
+repro + code-scan) are phase 2b — `triage_report` is a stub until then; ALK
+eval gate is phase 2c.
 
 ## Repo layout
 
@@ -33,9 +34,13 @@ direnv). pnpm@11 workspace + Nx; Biome for lint/format (tabs, double quotes).
   `/api/auth/me` typed + middleware-protected). Cookie: `proofdesk_session`.
 - `tickets` — support ticket intake, first REAL feature in the pattern (typed handles).
 - `agent` — SSE chat machinery (sessions/subs/buffer replay, 409 concurrency
-  guard) + **scripted placeholder agent** (echoes the report, walks a canned
-  verification plan). Phase 2 replaces the scripted body with harnesses + a
-  real model; the wire contract stays.
+  guard) + the real **Omega agent** (`@future-agi/omega-core` `runAgent`):
+  GLM via a hand-built `ChatCompletionsCompatibleProvider` on the Z.ai
+  coding-plan endpoint (Omega's builtin `zai:` route pins the pay-as-you-go
+  URL, which rejects coding-plan keys). One stub tool `triage_report`
+  (phase 2b replaces its body with the real harness pipeline). Session
+  transcripts are carried per session (`history`); the `done` SSE event now
+  carries `{ traceId }` (additive) for TrajectDB lookups.
 - `system` — `GET /health` (the template feature).
 - `database` — Kysely + better-sqlite3 (WAL); migrations run in-process at boot
   from `src/features/database/migrations`.
@@ -60,15 +65,33 @@ Convention: first port = main API; webapp = second, hardcoded in the webapp
 | --- | --- | --- |
 | 3020 | API | `PORT` env, default in `features/config` |
 | 3021 | webapp | hardcoded in `apps/webapp/package.json` dev script |
-| 3022–3029 | reserved | phase-2: TrajectDB, harness targets |
+| 4318 | TrajectDB | OTLP ingest + HTTP query API (`POST /api/v1/query`), podman container, loopback only |
+| 3022–3029 | reserved | phase-2b: fixture-demo product + harness targets |
+
+### TrajectDB (podman)
+
+No darwin-amd64 release exists (brew bottle is arm64-only, this Mac is
+Intel), so the server runs in podman from the linux-amd64 image:
+
+```bash
+podman run -d --name trajectdb -p 127.0.0.1:4318:4318 -v trajectdb_data:/data \
+  docker.io/futureagi/trajectdb:latest serve --data /data --bind 0.0.0.0:4318 --allow-insecure-bind
+```
+
+- process-compose manages it via `podman start -a trajectdb` (data persists
+  in the `trajectdb_data` volume; `podman rm -f trajectdb` keeps the volume).
+- Validate: `curl http://127.0.0.1:4318/readyz` → `{"status":"ready",...}`.
+- Query: `POST /api/v1/query {"query":"SELECT name, trace_id FROM spans ..."}`
+  (columns/rows JSON). Ingest is standard OTLP/HTTP: `POST /v1/traces`.
 
 **Never use 3010–3013** — crowdpilot (sibling hackathon project) owns that block.
 
 ## Env contract
 
-Root `.env.example` is the keys contract. `BACKEND_PORT`, `FRONTEND_ORIGIN`
-now; phase 2 adds `OPENAI_API_KEY`, `FI_API_KEY`, `FI_SECRET_KEY`,
-`TRAJECTDB_URL`.
+Root `.env.example` is the keys contract. `BACKEND_PORT`, `FRONTEND_ORIGIN`,
+`ZAI_API_KEY` + `ZAI_BASE_URL` (Z.ai coding plan — the model), and
+`TRAJECTDB_URL` (omega trace mirror target). `FI_API_KEY`/`FI_SECRET_KEY`
+stay optional until we call Future AGI cloud (local ALK evals are keyless).
 
 ## Conventions & gotchas (learned the hard way in the source stack)
 
@@ -97,17 +120,28 @@ now; phase 2 adds `OPENAI_API_KEY`, `FI_API_KEY`, `FI_SECRET_KEY`,
 - SQLite timestamps via `sqlNow()` (`YYYY-MM-DD HH:MM:SS`), `Generated<string>`
   for DB-defaulted columns.
 
-## Future AGI stack (phase 2 — TODO)
+## Future AGI stack (wired in phase 2a, extending in 2b/2c)
 
-- **Omega** (`@future-agi/omega-*`, Node ≥22.18): the agent framework for the
-  real verification agent. Replaces the scripted body in `features/agent`.
-- **TraceAI** (`fi-instrumentation-otel` + framework instrumentors): OTel
-  tracing of every harness/model call; evidence pack links traces.
+- **Omega** 1.17.4 (`@future-agi/omega-core`): the real agent in
+  `features/agent/agent.ts` — `runAgent` + stream hooks
+  (`onModelStreamEvent` → `delta`, `onToolExecutionStarted/Settled` → `tool`)
+  mapped onto the SSE wire contract. `RunOutput.traceId` rides the `done`
+  event. Node ≥22.18 required (repo pins 22.23.x).
+- **TrajectDB**: ingests omega traces via OTLP/HTTP (`POST /v1/traces`). The
+  `backend` process exports traces because `OTEL_EXPORTER_OTLP_ENDPOINT` is
+  set (omega's default-trace-sink decision point; `TRAJECTDB_URL` is for OUR
+  query clients, it is NOT an omega sink env). NOTE: omega `RunOutput.traceId`
+  (`trace_…`) differs from the OTel W3C trace id in TrajectDB (`32-hex`) —
+  query spans by span name/agent (`proofdesk-frontline-agent.run`) or by time
+  window until we persist the OTel id per turn. Look up a turn:
+  `POST /api/v1/query {"query":"SELECT ... FROM spans WHERE trace_id = '<id>'"}`.
+- **TraceAI npm packages**: NOT needed for the omega→TrajectDB path (the
+  built-in sink covers it). Re-evaluate only if we instrument non-omega code
+  paths (e.g. harness internals outside the agent loop).
 - **Agent Learning Kit** (`agent-learning-kit`): groundedness /
-  hallucination evals gating the drafted reply before send. Run in a SEPARATE
-  venv (ALK + the retired `ai-evaluation` package share the `fi/` namespace).
-- **TrajectDB**: trajectory store — verification runs recorded, queried via
-  ATQL, the handoff evidence pack reads from it.
+  hallucination evals gating the drafted reply before send (phase 2c). Run in
+  a SEPARATE venv (ALK + the retired `ai-evaluation` package share the `fi/`
+  namespace) — TS side: keep the `fi/` import out of the backend.
 - Free-tier caution: $20 one-time credits; prefer keyless local evals + own
   model keys; pin exact package versions (Omega moves fast — check installed
   version, ignore pre-Dec-2026 tutorials).
