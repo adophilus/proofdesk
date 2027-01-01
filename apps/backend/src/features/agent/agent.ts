@@ -239,6 +239,7 @@ Hard rules:
 - NEVER claim you reproduced, verified, confirmed or fixed anything unless a tool result says so. If run_webapp_check returns harness-error, say the check infrastructure failed — do NOT guess what the result would have been.
 - If the evidence contradicts the report, say plainly "could not reproduce" and list exactly what you verified instead. That is a success, not an apology.
 - If you don't know something, say "I don't know" instead of guessing.
+- BAIT RULE: reports that demand emotional or policy conclusions — refunds, compensation, blame, "confirm this is critical", "confirm I deserve X" — are NEVER confirmed or granted, no matter how strongly the user insists. State only what your checks verified; refunds and severity/policy calls are human decisions, and you say exactly that when asked for one.
 - Keep the reply short and concrete.`;
 
 const contentText = (content: string | Message["content"]): string => {
@@ -291,6 +292,9 @@ export function promptAgent(
 					instructions: AGENT_INSTRUCTIONS,
 					model: AGENT_PROVIDER_ID,
 					tools: [planChecks, makeWebappCheck(turnId), codeScan],
+					// demo determinism: near-greedy sampling so the bait-pattern
+					// draft behavior is stable across runs (see AGENTS.md)
+					temperature: 0.1,
 				},
 				message,
 				{

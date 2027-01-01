@@ -18,8 +18,10 @@ logs/
 .nx/
 result
 
-# local sqlite database
+# local sqlite database + runtime data
 apps/backend/data/
+apps/backend/src/data/
+apps/webapp/docs-screens/
 
 # dev sqlite sidecar files
 *.db-shm
