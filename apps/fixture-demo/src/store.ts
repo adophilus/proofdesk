@@ -1,5 +1,5 @@
-import type { Task } from "./types.js";
 import { SEED_TASKS } from "./seed.js";
+import type { Task } from "./types.js";
 
 const STORAGE_KEY = "nimbus.tasks.v1";
 

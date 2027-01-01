@@ -1,5 +1,11 @@
 import "./styles.css";
-import { addTask, isOverdue, loadTasks, sortByCreated, sortByDue } from "./store.js";
+import {
+	addTask,
+	isOverdue,
+	loadTasks,
+	sortByCreated,
+	sortByDue,
+} from "./store.js";
 import type { Task } from "./types.js";
 
 /** querySelector that throws with the selector in the message — keeps types non-null */
