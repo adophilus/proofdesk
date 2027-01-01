@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# env — central env lives in .env (gitignored), examples are tracked
+.env
+.env.*
+!.env.example
+
+# builds
+build/
+dist/
+*.tsbuildinfo
+
+# misc
+.DS_Store
+*.log
+logs/
+.nx/
+result
+
+# local sqlite database
+apps/backend/data/
+
+# dev sqlite sidecar files
+*.db-shm
+*.db-wal

@@ -1,0 +1,22 @@
+{
+	"$schema": "https://json.schemastore.org/package.json",
+	"name": "@proofdesk/api-client",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc",
+		"lint": "biome lint"
+	},
+	"dependencies": {
+		"@proofdesk/api": "workspace:*",
+		"@effect/platform": "0.82.8",
+		"effect": "3.16.5"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.0"
+	}
+}

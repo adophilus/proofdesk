@@ -1,0 +1,18 @@
+{
+	"name": "proofdesk",
+	"private": true,
+	"packageManager": "pnpm@11.20.0",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "process-compose up",
+		"build": "nx run-many -t build --nxBail",
+		"lint": "nx run-many -t lint --nxBail",
+		"typecheck": "nx run-many -t typecheck --nxBail"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "2.4.5",
+		"nx": "^22.7.7"
+	}
+}

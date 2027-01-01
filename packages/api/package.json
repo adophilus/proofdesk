@@ -1,0 +1,24 @@
+{
+	"$schema": "https://json.schemastore.org/package.json",
+	"name": "@proofdesk/api",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./common": "./src/common/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"typecheck": "tsc",
+		"lint": "biome lint"
+	},
+	"dependencies": {
+		"@effect/platform": "0.82.8",
+		"@effect/platform-node": "0.81.5",
+		"effect": "3.16.5"
+	},
+	"devDependencies": {
+		"typescript": "^5.9.0"
+	}
+}
