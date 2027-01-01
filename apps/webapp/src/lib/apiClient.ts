@@ -25,6 +25,44 @@ export interface ApiTicket {
 	createdAt: string;
 }
 
+export interface DoneEvalWire {
+	evalName: string;
+	score: number;
+	threshold: number;
+	verdict: string;
+	reason: string;
+	localScore: number;
+	judgeSource: string;
+	violations: string[];
+}
+
+export interface EvidenceCheckWire {
+	name: string;
+	viewport: string;
+	verdict: string;
+	screenshotPath: string | null;
+	detail: string;
+}
+
+export interface EvidencePackWire {
+	turnId: string;
+	report: string;
+	plan: string[];
+	checks: EvidenceCheckWire[];
+	consoleErrors: string[];
+	codeFindings: Array<{
+		file: string;
+		line: number;
+		snippet: string;
+		relevance: string;
+	}>;
+	draftReply: string;
+	finalReply: string;
+	eval: DoneEvalWire | null;
+	traceIds: { run: string | null; otel: string | null };
+	createdAt: string;
+}
+
 export class ApiError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -62,7 +100,29 @@ export interface ApiClient {
 		list(): Promise<Envelope<{ tickets: ApiTicket[] }>>;
 		get(args: {
 			path: { id: string };
-		}): Promise<Envelope<{ ticket: ApiTicket }>>;
+		}): Promise<
+			Envelope<{ ticket: ApiTicket; evidence: EvidencePackWire | null }>
+		>;
+		createWithEvidence(args: {
+			payload: {
+				email: string;
+				subject: string;
+				body: string;
+				sessionId: string;
+				turnId: string;
+			};
+		}): Promise<
+			Envelope<{
+				ticket: { id: string; subject: string; status: string };
+				evidenceAttached: boolean;
+			}>
+		>;
+		getEvidence(args: { path: { id: string } }): Promise<
+			Envelope<{
+				ticket: ApiTicket;
+				evidence: EvidencePackWire | null;
+			}>
+		>;
 	};
 	agent: {
 		session(): Promise<Envelope<{ sessionId: string }>>;
@@ -137,6 +197,10 @@ export function makeApiClient(opts?: {
 			create: (args) => callApi("POST", "/api/tickets", args),
 			list: () => callApi("GET", "/api/tickets"),
 			get: (args) => callApi("GET", sub("/api/tickets/:id", args.path)),
+			createWithEvidence: (args) =>
+				callApi("POST", "/api/tickets/evidence", args),
+			getEvidence: (args) =>
+				callApi("GET", sub("/api/tickets/:id/evidence", args.path)),
 		},
 		agent: {
 			session: () => callApi("POST", "/api/agent/session"),

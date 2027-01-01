@@ -8,15 +8,27 @@ import {
 	probeSession,
 	saveSessions,
 } from "./sessions";
-import type { AgentChatEvent, ToolPart, Turn } from "./types";
+import type { AgentChatEvent, DoneEval, ToolPart, Turn } from "./types";
 import { parseEvent } from "./types";
 
 export type ChatStatus = "idle" | "streaming";
+
+/** Outcome of the most recent completed turn (evidence-handoff input). */
+export interface LastDone {
+	turnId: string;
+	traceId?: string;
+	otelTraceId?: string;
+	/** report text the user sent this turn */
+	report: string;
+	eval: DoneEval | null;
+}
 
 export interface AgentChat {
 	turns: Turn[];
 	status: ChatStatus;
 	error: string | null;
+	/** set when a turn completes — enables the "Create ticket + evidence" bar */
+	lastDone: LastDone | null;
 	send: (text: string) => void;
 	stop: () => void;
 	/** Stored conversation history (localStorage, capped at 30). */
@@ -58,6 +70,7 @@ export function useAgentChat(): AgentChat {
 	const [sessions, setSessions] = useState<AgentChatSession[]>([]);
 	const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 	const [sessionDead, setSessionDead] = useState(false);
+	const [lastDone, setLastDone] = useState<LastDone | null>(null);
 	const sessionId = useRef<string | null>(null);
 	/** EventSource | mock cancel fn — anything with a close(). */
 	const streamRef = useRef<{ close: () => void } | null>(null);
@@ -194,7 +207,34 @@ export function useAgentChat(): AgentChat {
 				setError(ev.message);
 				endStream();
 			} else {
-				// done — the turn is complete, persist the transcript
+				// done — the turn is complete. The gate may have rewritten the
+				// reply: swap the streamed draft for the SHIPPED text first.
+				const shippedText = ev.finalReply;
+				if (shippedText) {
+					updateTurns((ts) => {
+						const last = ts[ts.length - 1];
+						if (!last || last.role !== "assistant") return ts;
+						const parts = [...last.parts];
+						const tail = parts[parts.length - 1];
+						if (tail?.kind === "text") {
+							parts[parts.length - 1] = { ...tail, text: shippedText };
+						} else {
+							parts.push({ kind: "text", id: nextId(), text: shippedText });
+						}
+						return [...ts.slice(0, -1), { ...last, parts }];
+					});
+				}
+				// capture the handoff input BEFORE persisting (turnsRef is synced)
+				const userTurn = turnsRef.current.find((t) => t.role === "user");
+				const reportText =
+					userTurn?.parts.find((p) => p.kind === "text")?.text ?? "";
+				setLastDone({
+					turnId: ev.turnId ?? "",
+					traceId: ev.traceId,
+					otelTraceId: ev.otelTraceId,
+					report: reportText,
+					eval: ev.eval ?? null,
+				});
 				endStream();
 				persistTurn(turnsRef.current);
 			}
@@ -234,6 +274,7 @@ export function useAgentChat(): AgentChat {
 			setError(null);
 			// first prompt after an expired-memory notice "continues fresh"
 			setSessionDead(false);
+			setLastDone(null);
 			setStatus("streaming");
 			updateTurns((ts) => [
 				...ts,
@@ -335,6 +376,7 @@ export function useAgentChat(): AgentChat {
 		turns,
 		status,
 		error,
+		lastDone,
 		send,
 		stop,
 		sessions,

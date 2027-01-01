@@ -7,6 +7,7 @@ import Home from "./pages/Home";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
 import Register from "./pages/Register";
+import TicketHandoff from "./pages/TicketHandoff";
 
 export default function App() {
 	return (
@@ -17,6 +18,7 @@ export default function App() {
 						<Route element={<Layout />}>
 							<Route index element={<Home />} />
 							<Route path="chat" element={<Chat />} />
+							<Route path="tickets/:id" element={<TicketHandoff />} />
 
 							{/* auth */}
 							<Route path="login" element={<Login />} />

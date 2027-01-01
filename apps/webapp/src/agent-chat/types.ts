@@ -16,8 +16,26 @@ export interface ToolEvent {
 	result?: unknown;
 }
 
+export interface DoneEval {
+	evalName: string;
+	score: number;
+	threshold: number;
+	verdict: "passed" | "regenerated" | "refused";
+	reason: string;
+	localScore: number;
+	judgeSource: string;
+	violations: string[];
+}
+
 export interface DoneEvent {
 	type: "done";
+	traceId?: string;
+	otelTraceId?: string;
+	turnId?: string;
+	/** the shipped reply (post-gate) — replaces the streamed draft when the
+	 * groundedness gate regenerated or refused it */
+	finalReply?: string;
+	eval?: DoneEval;
 }
 
 export interface ErrorEvent {
@@ -47,7 +65,19 @@ export function parseEvent(raw: string, type: string): AgentChatEvent | null {
 					message: String(data.message ?? "unknown error"),
 				};
 			case "done":
-				return { type: "done" };
+				return {
+					type: "done",
+					traceId: typeof data.traceId === "string" ? data.traceId : undefined,
+					otelTraceId:
+						typeof data.otelTraceId === "string" ? data.otelTraceId : undefined,
+					turnId: typeof data.turnId === "string" ? data.turnId : undefined,
+					finalReply:
+						typeof data.finalReply === "string" ? data.finalReply : undefined,
+					eval:
+						typeof data.eval === "object" && data.eval !== null
+							? (data.eval as DoneEval)
+							: undefined,
+				};
 			default:
 				return null;
 		}
@@ -84,6 +114,15 @@ export interface Turn {
 /** Human labels for the verification-harness tool names. */
 export function toolLabel(name: string): string {
 	switch (name) {
+		case "plan_checks":
+			return "Plan verification checks";
+		case "run_webapp_check":
+			return "Webapp reproduction harness";
+		case "run_code_scan":
+			return "Code-scan harness";
+		case "groundedness_eval":
+			return "Groundedness gate (Future AGI eval)";
+		// legacy persisted sessions (phase-2a mock names)
 		case "triage_report":
 			return "Triage report";
 		case "code_scan":

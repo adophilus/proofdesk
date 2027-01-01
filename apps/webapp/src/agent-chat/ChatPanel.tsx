@@ -1,14 +1,17 @@
 import { cn } from "cn";
 import {
 	ArrowUp,
+	FileText,
 	History,
 	Plus,
 	ShieldCheck,
 	Square,
+	Ticket as TicketIcon,
 	Trash2,
 	X,
 } from "lucide-react";
 import { Component, useState } from "react";
+import { Link } from "react-router-dom";
 import { Streamdown } from "streamdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,9 +50,15 @@ import {
 	TraceLine,
 	TraceTitle,
 } from "@/components/ui/trace";
+import { api } from "../lib/apiClient";
 import { useAgent } from "./context";
 import { AGENT_MOCK } from "./mock";
-import { type AgentChatSession, groupSessions, relativeTime } from "./sessions";
+import {
+	type AgentChatSession,
+	groupSessions,
+	loadSessions,
+	relativeTime,
+} from "./sessions";
 import type { ToolPart, Turn } from "./types";
 import { toolLabel } from "./types";
 
@@ -231,6 +240,91 @@ function EmptyState() {
 			</EmptyContent>
 		</Empty>
 	);
+}
+
+// ——— evidence handoff bar ———
+
+/**
+ * Shown after a completed turn: the groundedness verdict + one-click
+ * "Create ticket + evidence" (POST /api/tickets/evidence), then the link
+ * to the handoff view. This is the demo's closer — the staff handoff.
+ */
+function HandoffBar() {
+	const { chat: chatState } = useAgent();
+	const done = chatState.lastDone;
+	const [ticket, setTicket] = useState<{
+		id: string;
+		subject: string;
+	} | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [err, setErr] = useState<string | null>(null);
+
+	if (!done || !done.turnId || chatState.status === "streaming") return null;
+	const evalLine = done.eval
+		? `${done.eval.evalName} ${done.eval.score.toFixed(2)} — ${done.eval.verdict}`
+		: "no eval recorded";
+
+	async function createTicket() {
+		if (!done) return;
+		setBusy(true);
+		setErr(null);
+		try {
+			const subject =
+				(done.report.split("\n")[0] ?? "").slice(0, 140) || "Support report";
+			const res = await api.tickets.createWithEvidence({
+				payload: {
+					email: "reporter@demo.local",
+					subject,
+					body: done.report,
+					sessionId: backendSessionId(chatState.activeSessionId),
+					turnId: done.turnId,
+				},
+			});
+			setTicket(res.body.ticket);
+		} catch (e) {
+			setErr(e instanceof Error ? e.message : "Could not create the ticket");
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+			<FileText
+				className="size-3.5 shrink-0 text-muted-foreground"
+				aria-hidden
+			/>
+			<span className="font-medium text-foreground">{evalLine}</span>
+			{ticket ? (
+				<Link
+					to={`/tickets/${ticket.id}`}
+					className="ml-auto inline-flex items-center gap-1 font-semibold text-primary underline-offset-2 hover:underline"
+				>
+					<TicketIcon className="size-3.5" aria-hidden />
+					Open handoff view →
+				</Link>
+			) : (
+				<Button
+					size="sm"
+					variant="outline"
+					className="ml-auto h-7 rounded-lg px-2.5 text-xs"
+					disabled={busy}
+					onClick={() => void createTicket()}
+				>
+					{busy ? "Attaching evidence…" : "Create ticket + evidence"}
+				</Button>
+			)}
+			{err && <span className="text-destructive">{err}</span>}
+		</div>
+	);
+}
+
+/** The backend agt_ id for the active stored chat ("" → the server rejects
+ * with a clear error). Reads the same localStorage store as the rail. */
+function backendSessionId(activeId: string | null): string {
+	if (!activeId) return "";
+	const stored = loadSessions().find((x) => x.id === activeId);
+	return stored?.backendSessionId ?? "";
 }
 
 // ——— composer ———
@@ -502,6 +596,7 @@ export function AgentChatView() {
 					</div>
 
 					<div className="mx-auto w-full max-w-2xl px-4">
+						<HandoffBar />
 						{chatState.sessionDead && (
 							<p
 								aria-live="polite"
